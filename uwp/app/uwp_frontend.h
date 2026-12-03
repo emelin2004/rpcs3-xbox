@@ -35,6 +35,9 @@ namespace uwp_frontend
 	// Emulator thread: boot a game folder, ISO or program the way the menu does
 	// (picks built-in libraries when no firmware is installed). Returns false on failure.
 	bool boot(const std::string& path);
+	// Emulator thread: boot() for a launch link's game, shown like a Games-tab start (the loading
+	// screen from the start, not the menu until the game runs).
+	bool boot_as_game(const std::string& path);
 
 	// UI thread, once per frame. Polls the gamepad (and keyboard through the CoreWindow).
 	// Returns true while the menu is shown; then `pixels` is the canvas_width x canvas_height
