@@ -18,7 +18,9 @@
 #include <dxgi1_3.h>
 
 #include <atomic>
+#include <chrono>
 #include <deque>
+#include <mutex>
 #include <optional>
 #include <unordered_map>
 
@@ -449,6 +451,10 @@ namespace uwp_xaml
 
 		std::atomic<bool> g_pause_requested{false};
 
+		// request_return(): the frontend's link, opened on the next UI tick.
+		std::mutex g_return_mutex;
+		std::optional<std::string> g_return_link;
+
 		// ---- The shell ----
 		struct shell
 		{
@@ -521,6 +527,9 @@ namespace uwp_xaml
 			com<IControl> text_field_ctl;
 			com<IDispatcherTimer> timer;
 			bool launched = false;
+			// Back to the frontend (request_return): Launcher.LaunchUriAsync in flight.
+			com<winrt_abi::IAsyncInfo> return_op;
+			std::chrono::steady_clock::time_point return_since;
 
 			// ---- Tree ----
 			bool build()
@@ -1813,6 +1822,67 @@ namespace uwp_xaml
 					open_pause();
 
 				service_focus();
+				serve_return();
+			}
+
+			// The game a launch link started has ended: open the frontend's link, then close the app once the
+			// system has started the frontend (or after 5 s). A failed launch leaves the app open on its menu.
+			void serve_return()
+			{
+				if (!return_op)
+				{
+					std::optional<std::string> link;
+					{
+						std::lock_guard lock(g_return_mutex);
+						link.swap(g_return_link);
+					}
+					if (!link)
+						return;
+
+					const auto uris = get_factory<IUriRuntimeClassFactory>(L"Windows.Foundation.Uri");
+					const auto launcher = get_factory<ILauncherStatics>(L"Windows.System.Launcher");
+					const hstr text(*link);
+					com<IUriRuntimeClass> uri;
+					IInspectable* op = nullptr;
+					HRESULT hr = uris ? uris->CreateUri(text.get(), uri.put()) : E_FAIL;
+					if (SUCCEEDED(hr))
+						hr = launcher ? launcher->LaunchUriAsync(uri.get(), reinterpret_cast<void**>(&op)) : E_FAIL;
+					xaml_log.notice("Back to the frontend: %s (0x%08x)", *link, static_cast<u32>(hr));
+					const com<IInspectable> operation(op);
+					return_op = operation.as<winrt_abi::IAsyncInfo>();
+					return_since = std::chrono::steady_clock::now();
+					return;
+				}
+
+				// (Qualified: <asyncinfo.h> has a global AsyncStatus too.)
+				winrt_abi::AsyncStatus status = winrt_abi::AsyncStatus::Started;
+				return_op->get_Status(&status);
+				const bool timed_out = std::chrono::steady_clock::now() - return_since > std::chrono::seconds(5);
+				if (status == winrt_abi::AsyncStatus::Started && !timed_out)
+					return;
+
+				boolean started = false;
+				if (status == winrt_abi::AsyncStatus::Completed)
+				{
+					if (const auto result = return_op.as<IAsyncOperationBoolean>())
+						result->GetResults(&started);
+				}
+				return_op.reset();
+				if (!started)
+				{
+					// No app for the link, or the system still asks the player about it: the menu stays.
+					xaml_log.error("The frontend didn't start (status %d%s): staying in the app", static_cast<int>(status), timed_out ? ", no answer after 5 s" : "");
+					return;
+				}
+
+				xaml_log.notice("Frontend started: closing the app");
+				logs::listener::sync_all();
+				if (const auto statics = get_factory<IApplicationStatics>(L"Windows.UI.Xaml.Application"))
+				{
+					IApplication* current = nullptr;
+					if (SUCCEEDED(statics->get_Current(&current)) && current)
+						com<IApplication>(current)->Exit();
+				}
 			}
 		};
 
@@ -1871,15 +1941,57 @@ namespace uwp_xaml
 				return S_OK;
 			}
 
-			HRESULT STDMETHODCALLTYPE OnActivated(IInspectable*) override { return S_OK; }
-			HRESULT STDMETHODCALLTYPE OnLaunched(IInspectable*) override { return launch(); }
-			HRESULT STDMETHODCALLTYPE OnFileActivated(void*) override { return S_OK; }
+			HRESULT STDMETHODCALLTYPE OnActivated(IActivatedEventArgs* args) override { return activated(args); }
+			HRESULT STDMETHODCALLTYPE OnLaunched(ILaunchActivatedEventArgs*) override { return launch(); }
+			HRESULT STDMETHODCALLTYPE OnFileActivated(IInspectable*) override { return S_OK; }
 			HRESULT STDMETHODCALLTYPE OnSearchActivated(IInspectable*) override { return S_OK; }
 			HRESULT STDMETHODCALLTYPE OnShareTargetActivated(IInspectable*) override { return S_OK; }
-			HRESULT STDMETHODCALLTYPE OnFileOpenPickerActivated(void*) override { return S_OK; }
-			HRESULT STDMETHODCALLTYPE OnFileSavePickerActivated(void*) override { return S_OK; }
-			HRESULT STDMETHODCALLTYPE OnCachedFileUpdaterActivated(void*) override { return S_OK; }
+			HRESULT STDMETHODCALLTYPE OnFileOpenPickerActivated(IInspectable*) override { return S_OK; }
+			HRESULT STDMETHODCALLTYPE OnFileSavePickerActivated(IInspectable*) override { return S_OK; }
+			HRESULT STDMETHODCALLTYPE OnCachedFileUpdaterActivated(IInspectable*) override { return S_OK; }
 			HRESULT STDMETHODCALLTYPE OnWindowCreated(IInspectable*) override { return S_OK; }
+
+			// Activations other than a tile launch. A launch link (rpcs3:?cmd=..., the protocol in the manifest)
+			// hands its game to the emulator thread; the first activation builds the window as OnLaunched does,
+			// a later one (the app was in the background) brings it to the front.
+			static HRESULT activated(IActivatedEventArgs* args)
+			{
+				ActivationKind kind = ActivationKind::Launch;
+				if (args)
+					args->get_Kind(&kind);
+				if (kind == ActivationKind::Protocol)
+				{
+					com<IProtocolActivatedEventArgs> protocol;
+					args->QueryInterface(iid_v<IProtocolActivatedEventArgs>, reinterpret_cast<void**>(protocol.put()));
+					com<IUriRuntimeClass> uri;
+					if (protocol)
+						protocol->get_Uri(uri.put());
+					HSTRING raw = nullptr;
+					if (uri && SUCCEEDED(uri->get_RawUri(&raw)))
+					{
+						const std::string link = take_string(raw);
+						xaml_log.notice("Activated by a launch link: %s", link);
+						if (g_shell->h.link)
+							g_shell->h.link(link);
+					}
+				}
+				else
+				{
+					xaml_log.notice("Activated (kind %d)", static_cast<int>(kind));
+				}
+
+				if (g_shell->launched)
+				{
+					const auto windows = get_factory<IWindowStatics>(L"Windows.UI.Xaml.Window");
+					com<IWindow> window;
+					if (windows)
+						windows->get_Current(window.put());
+					if (window)
+						window->Activate();
+					return S_OK;
+				}
+				return launch();
+			}
 
 			// IXamlMetadataProvider: everything goes to WinUI 2's provider (UI thread only).
 			xaml_metadata_provider* winui()
@@ -1950,6 +2062,13 @@ namespace uwp_xaml
 						int64_t token = 0;
 						app->add_Suspending(make_handler<suspending_handler>([](IInspectable*, IInspectable*)
 						{
+							// Suspended while the frontend's launch was in flight: it is in front, so the app
+							// doesn't need to close itself any more.
+							if (g_shell->return_op)
+							{
+								xaml_log.notice("Suspended while going back to the frontend: staying suspended");
+								g_shell->return_op.reset();
+							}
 							if (g_shell->h.suspending)
 								g_shell->h.suspending();
 						}).get(), &token);
@@ -2135,5 +2254,11 @@ namespace uwp_xaml
 	void request_pause_menu()
 	{
 		g_pause_requested = true;
+	}
+
+	void request_return(const std::string& link)
+	{
+		std::lock_guard lock(g_return_mutex);
+		g_return_link = link;
 	}
 }

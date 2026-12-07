@@ -96,9 +96,12 @@ class Database:
     def _load(self, path):
         pe = dnfile.dnPE(path)
         t = pe.net.mdtables
+        # Signature tokens index this file's own TypeDef/TypeRef tables: remember which file a type is from.
+        module = len(getattr(self, "typeref_rows", []))
         by_row = {}
         for r in t.TypeDef.rows:
             td = TypeDef(self, r)
+            td.module = module
             self.types[td.full] = td
             by_row[id(r)] = td
         # Custom attributes (Guid, DefaultAttribute is an InterfaceImpl attribute).
@@ -176,19 +179,23 @@ class Database:
     def find(self, full):
         return self.types.get(full)
 
-    def resolve_token(self, coded):
-        """TypeDefOrRef coded index from a signature -> full type name (or None)."""
+    def resolve_token(self, coded, module=None):
+        """TypeDefOrRef coded index from a signature -> full type name (or None).
+
+        The index points into the tables of the file the signature comes from: pass that type's
+        `module`. Without it the first file whose table is long enough answers, which is wrong for
+        small indexes in the second file (Windows.ApplicationModel.Activation.IActivatedEventArgs.Kind
+        came out as Windows.Foundation.AsyncActionCompletedHandler)."""
         tag, idx = coded & 3, coded >> 2
-        if tag == 0:
-            for rows in self.typedef_rows:
-                if 0 < idx <= len(rows):
-                    td = rows[idx - 1]
-                    return td.full
-        elif tag == 1:
-            for rows in self.typeref_rows:
-                if 0 < idx <= len(rows):
-                    ns, nm = rows[idx - 1]
-                    return f"{ns}.{nm}"
+        tables = self.typedef_rows if tag == 0 else self.typeref_rows if tag == 1 else None
+        if tables is None:
+            return None
+        for rows in ([tables[module]] if module is not None else tables):
+            if 0 < idx <= len(rows):
+                if tag == 0:
+                    return rows[idx - 1].full
+                ns, nm = rows[idx - 1]
+                return f"{ns}.{nm}"
         return None
 
 

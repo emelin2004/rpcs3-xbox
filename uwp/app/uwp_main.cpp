@@ -13,6 +13,7 @@
 #include <winsock2.h>
 #include "winrt_min.h"
 #include "uwp_frontend.h"
+#include "uwp_launch_link.h"
 #include "uwp_localized.h"
 #include "uwp_telemetry.h"
 #include "uwp_xaml.h"
@@ -66,6 +67,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 #include <unordered_map>
@@ -637,6 +639,116 @@ namespace
 		return get_package_dir() + "test/gs_gcm_basic_triangle.elf";
 	}
 
+	// What an autoboot file or a launch link names: "xmb", an installed game's title ID (BLUS12345), or
+	// a game folder, .iso or program that exists. Empty for anything else.
+	std::string resolve_boot_target(const std::string& what)
+	{
+		if (what == "xmb")
+			return g_cfg_vfs.get_dev_flash() + "vsh/module/vsh.self";
+		const std::string hdd0_game = g_cfg_vfs.get(g_cfg_vfs.dev_hdd0) + "game/" + what;
+		if (what.size() == 9 && fs::is_dir(hdd0_game))
+			return hdd0_game;
+		if (!what.empty() && fs::exists(what))
+			return what;
+		return {};
+	}
+
+	// ---- Launch links (uwp_launch_link.h) ----
+	// The UI thread hands over the link of an activation; the emulator thread boots its game when no other
+	// runs (stopping the one that does), and once that game has ended for good it sends the player back to
+	// the frontend (uwp_xaml::request_return), which closes the app.
+	std::mutex g_link_mutex;
+	std::optional<uwp_launch_link::request> g_link_request; // the newest link, not served yet
+
+	struct link_session
+	{
+		std::string target;  // what the link booted
+		std::string on_exit; // the frontend's link, empty: stay in the app
+		bool ran = false;    // the game ran since (a failed boot has nothing to go back from)
+		u32 stopped_ticks = 0;
+		bool switching = false; // stopping the running game for the next link's
+	};
+	link_session g_link; // emulator thread
+
+	// UI thread.
+	void on_launch_link(const std::string& link)
+	{
+		uwp_launch_link::request req = uwp_launch_link::parse(link);
+		std::lock_guard lock(g_link_mutex);
+		g_link_request = std::move(req);
+	}
+
+	// Emulator thread, every tick of the main loop (10 ms).
+	void serve_launch_link()
+	{
+		std::optional<uwp_launch_link::request> next;
+		{
+			std::lock_guard lock(g_link_mutex);
+			next = g_link_request;
+		}
+		const auto take = [&]()
+		{
+			std::lock_guard lock(g_link_mutex);
+			if (g_link_request && g_link_request->target == next->target)
+				g_link_request.reset();
+		};
+
+		if (next && next->target.empty())
+		{
+			// "rpcs3:" alone: the activation only brought the app to the front.
+			take();
+		}
+		else if (next)
+		{
+			std::string target = resolve_boot_target(next->target);
+			if (target.empty())
+				target = next->target; // missing: the boot error names it
+
+			if (Emu.IsStopped(true))
+			{
+				take();
+				sys_log.notice("UWP: launch link: booting '%s'%s", target, next->on_exit.empty() ? "" : ", then back to " + next->on_exit);
+				g_link = {target, next->on_exit};
+				if (!uwp_frontend::boot_as_game(target))
+					g_link = {}; // the menu shows why; the player is in the app now
+			}
+			else if (target == g_link.target && !Emu.IsStopped())
+			{
+				// The game it plays already: the activation brought it back to the front. (While that game
+				// is stopping, the link waits and boots it again.)
+				take();
+				g_link.on_exit = next->on_exit;
+			}
+			else if (!g_link.switching && !Emu.IsStopped())
+			{
+				sys_log.notice("UWP: launch link for '%s' while '%s' runs: stopping that first", target, Emu.GetBoot());
+				g_link.switching = true;
+				Emu.GracefulShutdown(false, true);
+			}
+			// Else the running game is stopping: boot on a later tick.
+			return;
+		}
+
+		// The game the link started has ended for good: back to the frontend.
+		if (g_link.target.empty() || g_link.switching)
+			return;
+		if (!Emu.IsStopped(true))
+		{
+			g_link.ran |= Emu.IsRunning() || Emu.IsPaused();
+			g_link.stopped_ticks = 0;
+			return;
+		}
+		// Stopped for 2 s: a restart or "save state and go on" boots again much sooner.
+		if (++g_link.stopped_ticks < 200)
+			return;
+		// Only from a game that ran and didn't crash: a failed start or a fatal error keeps its message on screen.
+		const bool back = g_link.ran && !g_link.on_exit.empty() && g_state != shell_state::failed;
+		sys_log.notice("UWP: '%s' from the launch link ended, %s", g_link.target, back ? "back to " + g_link.on_exit : std::string("staying in the app"));
+		if (back)
+			uwp_xaml::request_return(g_link.on_exit);
+		g_link = {};
+	}
+
 	void create_callbacks()
 	{
 		g_emu_callbacks.update_emu_settings = []() {};
@@ -1164,7 +1276,7 @@ namespace
 			// LocalState/autoboot file (used by the remote test runs) boots straight away instead:
 			// the XMB if it contains "xmb", an installed game if it holds a title ID (BLUS12345),
 			// a game folder or .iso if it holds a path, otherwise the first program in LocalState/boot/.
-			const std::string xmb_path = g_cfg_vfs.get_dev_flash() + "vsh/module/vsh.self";
+			// A launch link that started the app (serve_launch_link) boots on the loop's first tick.
 			if (start_autotest())
 			{
 				// A batch test run (LocalState/autotest) boots its programs itself.
@@ -1173,15 +1285,8 @@ namespace
 			{
 				fs::file f(g_local_dir + "autoboot");
 				const std::string what = f ? fmt::trim(f.to_string(), " \t\r\n") : std::string();
-				const std::string hdd0_game = g_cfg_vfs.get(g_cfg_vfs.dev_hdd0) + "game/" + what;
-				std::string target;
-				if (what == "xmb")
-					target = xmb_path;
-				else if (what.size() == 9 && fs::is_dir(hdd0_game))
-					target = hdd0_game;
-				else if (!what.empty() && fs::exists(what))
-					target = what;
-				else
+				std::string target = resolve_boot_target(what);
+				if (target.empty())
 					target = find_boot_target();
 				if (!uwp_frontend::boot(target))
 					g_state = shell_state::failed;
@@ -1194,6 +1299,7 @@ namespace
 				run_main_thread_queue();
 				Sleep(10);
 				run_autotest();
+				serve_launch_link();
 
 				if (g_state == shell_state::booting || g_state == shell_state::running)
 				{
@@ -2163,6 +2269,7 @@ namespace
 		h.poll_overlay = [](uwp_xaml::overlay_state& ov) { fill_overlay_state(ov); };
 		h.suspending = []() { uwp_frontend::suspend_game(); uwp_telemetry::on_suspend(); };
 		h.resuming = []() { uwp_frontend::resume_game(); uwp_telemetry::on_resume(); };
+		h.link = on_launch_link;
 		// An empty LocalState/system_styles file keeps the standard (Windows 10) control styles.
 		h.winui_styles = !fs::is_file(get_local_state_dir() + "system_styles");
 		return uwp_xaml::run(h);

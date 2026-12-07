@@ -7,6 +7,7 @@ add_executable(rpcs3_uwp WIN32
     uwp_input.cpp
     uwp_frontend.cpp
     uwp_xaml.cpp
+    uwp_launch_link.cpp
     ${CMAKE_BINARY_DIR}/uwp_xaml/uwp_xaml_pages.inc
     uwp_firmware.cpp
     uwp_rpcn.cpp

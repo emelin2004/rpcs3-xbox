@@ -195,6 +195,27 @@ Menu: D-pad or left stick to move, A select, B back, LB/RB tabs, Y rescan, Menu 
 Games tab opens that game's own settings. The Xbox button stays with the system. In the pause menu
 the game is paused; B resumes it.
 
+### Launch links (frontends)
+
+The app registers the `rpcs3:` protocol, so frontends such as RetroPass and ES-DE can start a game
+in it the way they start the other Xbox emulator ports:
+
+```text
+rpcs3:?cmd=rpcs3.exe "E:\PS3\GAMES\Some Game.iso"&launchOnExit=retropass:
+```
+
+- `cmd`: an optional program name, then what to boot, quoted or not, percent-encoded or not: a game
+  folder, an `.iso`, an `EBOOT.BIN`, a `PARAM.SFO` (its folder is booted), an installed game's title
+  ID (`BLUS30443`) or `xmb`. `rpcs3:` alone just opens the app.
+- `launchOnExit` (optional): when that game has ended (stopped from the pause menu, or quit), the app
+  opens this link and closes, so the frontend is back. Without it, or when the game didn't start or
+  ended with a fatal error (its message stays on screen), the app stays open.
+- A link that arrives while another game runs stops that game and boots the new one; a link for the
+  game that already runs only brings the app back to the front.
+
+The parser is `uwp/app/uwp_launch_link.cpp` (host test: `uwp/app/test/launch_link_test.cpp`), the
+emulator side is `serve_launch_link` in `uwp_main.cpp`. The legacy software-drawn menu ignores links.
+
 ### LocalState switches (for testing)
 
 Empty files in the app's `LocalState` folder (via Device Portal file explorer):

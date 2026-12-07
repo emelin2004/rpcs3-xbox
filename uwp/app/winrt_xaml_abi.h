@@ -30,6 +30,12 @@ struct IApplicationInitializationCallbackParams;
 struct ApplicationInitializationCallback;
 struct SuspendingEventHandler;
 struct ILaunchActivatedEventArgs;
+struct IActivatedEventArgs;
+struct IProtocolActivatedEventArgs;
+struct IUriRuntimeClass;
+struct IUriRuntimeClassFactory;
+struct IAsyncInfo;
+struct ILauncherStatics;
 struct IWindow;
 struct IWindowStatics;
 struct IApplicationViewStatics2;
@@ -100,6 +106,72 @@ enum class ApplicationRequiresPointerMode : int32_t
 {
 	Auto = 0,
 	WhenRequested = 1
+};
+
+enum class ActivationKind : int32_t
+{
+	Launch = 0,
+	Search = 1,
+	ShareTarget = 2,
+	File = 3,
+	Protocol = 4,
+	FileOpenPicker = 5,
+	FileSavePicker = 6,
+	CachedFileUpdater = 7,
+	ContactPicker = 8,
+	Device = 9,
+	PrintTaskSettings = 10,
+	CameraSettings = 11,
+	RestrictedLaunch = 12,
+	AppointmentsProvider = 13,
+	Contact = 14,
+	LockScreenCall = 15,
+	VoiceCommand = 16,
+	LockScreen = 17,
+	PickerReturned = 1000,
+	WalletAction = 1001,
+	PickFileContinuation = 1002,
+	PickSaveFileContinuation = 1003,
+	PickFolderContinuation = 1004,
+	WebAuthenticationBrokerContinuation = 1005,
+	WebAccountProvider = 1006,
+	ComponentUI = 1007,
+	ProtocolForResults = 1009,
+	ToastNotification = 1010,
+	Print3DWorkflow = 1011,
+	DialReceiver = 1012,
+	DevicePairing = 1013,
+	UserDataAccountsProvider = 1014,
+	FilePickerExperience = 1015,
+	LockScreenComponent = 1016,
+	ContactPanel = 1017,
+	PrintWorkflowForegroundTask = 1018,
+	GameUIProvider = 1019,
+	StartupTask = 1020,
+	CommandLineLaunch = 1021,
+	BarcodeScannerProvider = 1022
+};
+
+enum class ApplicationExecutionState : int32_t
+{
+	NotRunning = 0,
+	Running = 1,
+	Suspended = 2,
+	Terminated = 3,
+	ClosedByUser = 4
+};
+
+enum class AsyncStatus : int32_t
+{
+	Canceled = 2,
+	Completed = 1,
+	Error = 3,
+	Started = 0
+};
+
+struct HResult
+{
+	int32_t Value;
 };
 
 struct Rect
@@ -543,8 +615,8 @@ struct IApplicationStatics : IInspectable
 {
 	virtual HRESULT STDMETHODCALLTYPE get_Current(IApplication** result) = 0;
 	virtual HRESULT STDMETHODCALLTYPE Start(ApplicationInitializationCallback* callback) = 0;
-	virtual HRESULT STDMETHODCALLTYPE LoadComponent(IInspectable* component, IInspectable* resourceLocator) = 0;
-	virtual HRESULT STDMETHODCALLTYPE LoadComponent_2(IInspectable* component, IInspectable* resourceLocator, ComponentResourceLocation componentResourceLocation) = 0;
+	virtual HRESULT STDMETHODCALLTYPE LoadComponent(IInspectable* component, IUriRuntimeClass* resourceLocator) = 0;
+	virtual HRESULT STDMETHODCALLTYPE LoadComponent_2(IInspectable* component, IUriRuntimeClass* resourceLocator, ComponentResourceLocation componentResourceLocation) = 0;
 };
 
 struct IApplicationFactory : IInspectable
@@ -554,14 +626,14 @@ struct IApplicationFactory : IInspectable
 
 struct IApplicationOverrides : IInspectable
 {
-	virtual HRESULT STDMETHODCALLTYPE OnActivated(IInspectable* args) = 0;
-	virtual HRESULT STDMETHODCALLTYPE OnLaunched(IInspectable* args) = 0;
-	virtual HRESULT STDMETHODCALLTYPE OnFileActivated(void* args) = 0;
+	virtual HRESULT STDMETHODCALLTYPE OnActivated(IActivatedEventArgs* args) = 0;
+	virtual HRESULT STDMETHODCALLTYPE OnLaunched(ILaunchActivatedEventArgs* args) = 0;
+	virtual HRESULT STDMETHODCALLTYPE OnFileActivated(IInspectable* args) = 0;
 	virtual HRESULT STDMETHODCALLTYPE OnSearchActivated(IInspectable* args) = 0;
 	virtual HRESULT STDMETHODCALLTYPE OnShareTargetActivated(IInspectable* args) = 0;
-	virtual HRESULT STDMETHODCALLTYPE OnFileOpenPickerActivated(void* args) = 0;
-	virtual HRESULT STDMETHODCALLTYPE OnFileSavePickerActivated(void* args) = 0;
-	virtual HRESULT STDMETHODCALLTYPE OnCachedFileUpdaterActivated(void* args) = 0;
+	virtual HRESULT STDMETHODCALLTYPE OnFileOpenPickerActivated(IInspectable* args) = 0;
+	virtual HRESULT STDMETHODCALLTYPE OnFileSavePickerActivated(IInspectable* args) = 0;
+	virtual HRESULT STDMETHODCALLTYPE OnCachedFileUpdaterActivated(IInspectable* args) = 0;
 	virtual HRESULT STDMETHODCALLTYPE OnWindowCreated(IInspectable* args) = 0;
 };
 
@@ -611,6 +683,62 @@ struct ILaunchActivatedEventArgs : IInspectable
 {
 	virtual HRESULT STDMETHODCALLTYPE get_Arguments(HSTRING* result) = 0;
 	virtual HRESULT STDMETHODCALLTYPE get_TileId(HSTRING* result) = 0;
+};
+
+struct IActivatedEventArgs : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE get_Kind(ActivationKind* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_PreviousExecutionState(ApplicationExecutionState* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_SplashScreen(IInspectable** result) = 0;
+};
+
+struct IProtocolActivatedEventArgs : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE get_Uri(IUriRuntimeClass** result) = 0;
+};
+
+struct IUriRuntimeClass : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE get_AbsoluteUri(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_DisplayUri(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Domain(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Extension(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Fragment(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Host(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Password(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Path(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Query(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_QueryParsed(IInspectable** result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_RawUri(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_SchemeName(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_UserName(HSTRING* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Port(int32_t* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Suspicious(boolean* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE Equals(IUriRuntimeClass* pUri, boolean* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE CombineUri(HSTRING relativeUri, IUriRuntimeClass** result) = 0;
+};
+
+struct IUriRuntimeClassFactory : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE CreateUri(HSTRING uri, IUriRuntimeClass** result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE CreateWithRelativeUri(HSTRING baseUri, HSTRING relativeUri, IUriRuntimeClass** result) = 0;
+};
+
+struct IAsyncInfo : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE get_Id(uint32_t* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Status(AsyncStatus* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_ErrorCode(HResult* result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE Cancel() = 0;
+	virtual HRESULT STDMETHODCALLTYPE Close() = 0;
+};
+
+struct ILauncherStatics : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE LaunchFileAsync(void* file, void** result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE LaunchFileAsync_2(void* file, IInspectable* options, void** result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE LaunchUriAsync(IUriRuntimeClass* uri, void** result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE LaunchUriAsync_2(IUriRuntimeClass* uri, IInspectable* options, void** result) = 0;
 };
 
 struct IWindow : IInspectable
@@ -787,7 +915,7 @@ struct IFrameworkElement : IInspectable
 	virtual HRESULT STDMETHODCALLTYPE put_Margin(Thickness value) = 0;
 	virtual HRESULT STDMETHODCALLTYPE get_Name(HSTRING* result) = 0;
 	virtual HRESULT STDMETHODCALLTYPE put_Name(HSTRING value) = 0;
-	virtual HRESULT STDMETHODCALLTYPE get_BaseUri(IInspectable** result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_BaseUri(IUriRuntimeClass** result) = 0;
 	virtual HRESULT STDMETHODCALLTYPE get_DataContext(IInspectable** result) = 0;
 	virtual HRESULT STDMETHODCALLTYPE put_DataContext(IInspectable* value) = 0;
 	virtual HRESULT STDMETHODCALLTYPE get_Style(IInspectable** result) = 0;
@@ -861,8 +989,8 @@ struct IXamlMetadataProvider : IInspectable
 
 struct IResourceDictionary : IInspectable
 {
-	virtual HRESULT STDMETHODCALLTYPE get_Source(IInspectable** result) = 0;
-	virtual HRESULT STDMETHODCALLTYPE put_Source(IInspectable* value) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Source(IUriRuntimeClass** result) = 0;
+	virtual HRESULT STDMETHODCALLTYPE put_Source(IUriRuntimeClass* value) = 0;
 	virtual HRESULT STDMETHODCALLTYPE get_MergedDictionaries(void** result) = 0;
 	virtual HRESULT STDMETHODCALLTYPE get_ThemeDictionaries(void** result) = 0;
 };
@@ -1417,6 +1545,12 @@ template <> struct iid_traits<IApplicationInitializationCallbackParams> { static
 template <> struct iid_traits<ApplicationInitializationCallback> { static constexpr GUID value = {0xb6351c55, 0xc284, 0x46e4, {0x83, 0x10, 0xfb, 0x09, 0x67, 0xfa, 0xb7, 0x6f}}; };
 template <> struct iid_traits<SuspendingEventHandler> { static constexpr GUID value = {0x23429465, 0xe36a, 0x40e2, {0xb1, 0x39, 0xa4, 0x70, 0x46, 0x02, 0xa6, 0xe1}}; };
 template <> struct iid_traits<ILaunchActivatedEventArgs> { static constexpr GUID value = {0xfbc93e26, 0xa14a, 0x4b4f, {0x82, 0xb0, 0x33, 0xbe, 0xd9, 0x20, 0xaf, 0x52}}; };
+template <> struct iid_traits<IActivatedEventArgs> { static constexpr GUID value = {0xcf651713, 0xcd08, 0x4fd8, {0xb6, 0x97, 0xa2, 0x81, 0xb6, 0x54, 0x4e, 0x2e}}; };
+template <> struct iid_traits<IProtocolActivatedEventArgs> { static constexpr GUID value = {0x6095f4dd, 0xb7c0, 0x46ab, {0x81, 0xfe, 0xd9, 0x0f, 0x36, 0xd0, 0x0d, 0x24}}; };
+template <> struct iid_traits<IUriRuntimeClass> { static constexpr GUID value = {0x9e365e57, 0x48b2, 0x4160, {0x95, 0x6f, 0xc7, 0x38, 0x51, 0x20, 0xbb, 0xfc}}; };
+template <> struct iid_traits<IUriRuntimeClassFactory> { static constexpr GUID value = {0x44a9796f, 0x723e, 0x4fdf, {0xa2, 0x18, 0x03, 0x3e, 0x75, 0xb0, 0xc0, 0x84}}; };
+template <> struct iid_traits<IAsyncInfo> { static constexpr GUID value = {0x00000036, 0x0000, 0x0000, {0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}}; };
+template <> struct iid_traits<ILauncherStatics> { static constexpr GUID value = {0x277151c3, 0x9e3e, 0x42f6, {0x91, 0xa4, 0x5d, 0xfd, 0xeb, 0x23, 0x24, 0x51}}; };
 template <> struct iid_traits<IWindow> { static constexpr GUID value = {0x3276167d, 0xc9f6, 0x462d, {0x9d, 0xe2, 0xae, 0x4c, 0x1f, 0xd8, 0xc2, 0xe5}}; };
 template <> struct iid_traits<IWindowStatics> { static constexpr GUID value = {0x93328409, 0x4ea1, 0x4afa, {0x83, 0xdc, 0x0c, 0x4e, 0x73, 0xe8, 0x8b, 0xb1}}; };
 template <> struct iid_traits<IApplicationViewStatics2> { static constexpr GUID value = {0xaf338ae5, 0xcf64, 0x423c, {0x85, 0xe5, 0xf3, 0xe7, 0x24, 0x48, 0xfb, 0x23}}; };
@@ -1479,6 +1613,14 @@ template <> struct iid_traits<IEventHandlerBackRequested> { static constexpr GUI
 // IVector<IInspectable> and IVector<UIElement> (Items, Children)
 inline constexpr GUID IID_IVectorObject = {0xb32bdca4, 0x5e52, 0x5b27, {0xbc, 0x5d, 0xd6, 0x6a, 0x1a, 0x26, 0x8c, 0x2a}};
 inline constexpr GUID IID_IVectorUIElement = {0xb4c1e3ac, 0x8768, 0x5b9d, {0xa6, 0x61, 0xf6, 0x33, 0x30, 0xb8, 0x50, 0x7b}};
+// Windows.Foundation.IAsyncOperation<Boolean> (Launcher.LaunchUriAsync); its status comes from IAsyncInfo
+struct IAsyncOperationBoolean : IInspectable
+{
+	virtual HRESULT STDMETHODCALLTYPE put_Completed(void* handler) = 0;
+	virtual HRESULT STDMETHODCALLTYPE get_Completed(void** handler) = 0;
+	virtual HRESULT STDMETHODCALLTYPE GetResults(boolean* result) = 0;
+};
+template <> struct iid_traits<IAsyncOperationBoolean> { static constexpr GUID value = {0xcdb5efb3, 0x5788, 0x509d, {0x9b, 0xe1, 0x71, 0xcc, 0xb8, 0xa3, 0x36, 0x2a}}; };
 
 #undef WINRT_ABI_SLOT
 }

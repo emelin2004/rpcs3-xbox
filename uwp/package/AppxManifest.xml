@@ -27,6 +27,15 @@
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- Launch links from frontends (RetroPass, ES-DE): rpcs3:?cmd=rpcs3.exe "<game>"&launchOnExit=<frontend link>
+             (uwp/app/uwp_launch_link.h). -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="rpcs3">
+            <uap:DisplayName>RPCS3 Xbox</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+      </Extensions>
     </Application>
     <Application Id="ImportCheck" Executable="rpcs3_uwp_importcheck.exe" EntryPoint="RPCS3Xbox.ImportCheck">
       <uap:VisualElements DisplayName="RPCS3 Xbox import check" Description="Lists the system functions the emulator needs that this device is missing"

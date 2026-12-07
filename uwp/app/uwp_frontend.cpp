@@ -2838,6 +2838,16 @@ namespace uwp_frontend
 		return true;
 	}
 
+	bool boot_as_game(const std::string& path)
+	{
+		// As start_game_entry: in game from now on, so the loading screen replaces the menu at once.
+		g_in_game = true;
+		if (boot(path))
+			return true;
+		g_in_game = false;
+		return false;
+	}
+
 	void on_emulation_started()
 	{
 		g_in_game = true;

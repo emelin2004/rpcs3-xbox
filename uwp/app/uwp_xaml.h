@@ -38,6 +38,9 @@ namespace uwp_xaml
 		std::function<void(overlay_state&)> poll_overlay;
 		// UI thread: Application.Suspending / Resuming (Xbox Home and back).
 		std::function<void()> suspending, resuming;
+		// UI thread: the app was activated with a launch link (rpcs3:?cmd=..., uwp_launch_link.h), as received.
+		// When the link starts the app this comes before `launched`.
+		std::function<void(const std::string&)> link;
 		// WinUI 2 (Microsoft.UI.Xaml 2.8 framework package) styles for the controls: the Windows 11 look.
 		bool winui_styles = true;
 	};
@@ -47,4 +50,8 @@ namespace uwp_xaml
 
 	// Any thread: the PS button (View + Menu) was pressed in a game; the pause menu opens on the next UI tick.
 	void request_pause_menu();
+
+	// Any thread: the game a launch link started has ended. The next UI tick opens `link` (the frontend's
+	// launchOnExit) and the app closes once the system has started it. If the launch fails the app stays.
+	void request_return(const std::string& link);
 }
